@@ -9,61 +9,98 @@ This animation uses [d3.geoInterpolate](https://d3js.org/d3-geo/math#geoInterpol
 }
 
 function _2(html, name) {
-  return (
-    html`<b style="display:block;text-align:center;line-height:33px;">${name}`
-  )
+  if (typeof name === "string") {
+    return html`<div style="text-align:center; color:#94a3b8; font-size:1.2rem; padding: 20px;">${name}</div>`;
+  }
+  return html`<div style="background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); padding: 15px 30px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1); margin: 20px auto; max-width: 400px; text-align: center; color: white;">
+    <h3 style="margin: 0 0 8px 0; color: #38bdf8; font-size: 1.5rem;">${name.country}</h3>
+    <div style="font-size: 0.85rem; color: #cbd5e1; margin-bottom: 5px; text-transform: uppercase; letter-spacing: 1px;">推薦當地美食</div>
+    <div style="font-size: 1.3rem; font-weight: bold; color: #fbbf24;">${name.food}</div>
+  </div>`;
 }
 
-async function* _canvas(width, d3, land, borders, countries, $0, Versor) {
-  // Specify the chart’s dimensions.
-  const height = Math.min(width, 720); // Observable sets a responsive *width*
+function _canvas(width, d3, land, borders, countries, $0, Versor) {
+  const height = Math.min(width, 720);
 
-  // Prepare a canvas.
   const dpr = window.devicePixelRatio ?? 1;
   const canvas = d3.create("canvas")
     .attr("width", dpr * width)
     .attr("height", dpr * height)
-    .style("width", `${width}px`);
+    .style("width", `${width}px`)
+    .style("cursor", "grab");
   const context = canvas.node().getContext("2d");
   context.scale(dpr, dpr);
 
-  // Create a projection and a path generator.
   const projection = d3.geoOrthographic().fitExtent([[10, 10], [width - 10, height - 10]], { type: "Sphere" });
   const path = d3.geoPath(projection, context);
   const tilt = 20;
 
   function render(country, arc) {
     context.clearRect(0, 0, width, height);
-    context.beginPath(), path(land), context.fillStyle = "#ccc", context.fill();
-    context.beginPath(), path(country), context.fillStyle = "#f00", context.fill();
-    context.beginPath(), path(borders), context.strokeStyle = "#fff", context.lineWidth = 0.5, context.stroke();
-    context.beginPath(), path({ type: "Sphere" }), context.strokeStyle = "#000", context.lineWidth = 1.5, context.stroke();
-    context.beginPath(), path(arc), context.stroke();
+    context.beginPath(), path({ type: "Sphere" }), context.fillStyle = "#0f172a", context.fill();
+    context.beginPath(), path(land), context.fillStyle = "#334155", context.fill();
+    if (country) {
+      context.beginPath(), path(country), context.fillStyle = "#38bdf8", context.fill();
+    }
+    context.beginPath(), path(borders), context.strokeStyle = "#1e293b", context.lineWidth = 1, context.stroke();
+    context.beginPath(), path({ type: "Sphere" }), context.strokeStyle = "#475569", context.lineWidth = 1.5, context.stroke();
+    if (arc) {
+      context.beginPath(), path(arc), context.strokeStyle = "#fbbf24", context.lineWidth = 3, context.stroke();
+    }
     return context.canvas;
   }
 
-  let p1, p2 = [0, 0], r1, r2 = [0, 0, 0];
-  for (const country of countries) {
-    $0.value = country.properties.name;
-    yield render(country);
+  let activeCountry = null;
+  const foodList = ["香料燉肉 🍲", "神秘秘方濃湯 🥣", "在地香草烤雞 🍗", "酥脆炸餅 🫓", "炭烤海鮮串 🍢", "辛香麵食 🍜", "炙烤大蒜起司 🧀", "手工甜點 🍮", "頂級香煎肉排 🥩", "在地鮮果沙拉 🥗", "特製發酵飲品 🍹", "濃郁奶油燴飯 🍛", "焦糖烘焙派 🥧", "香脆炸海鮮 🍤", "街頭特色小吃 🌮"];
 
-    p1 = p2, p2 = d3.geoCentroid(country);
-    r1 = r2, r2 = [-p2[0], tilt - p2[1], 0];
-    const ip = d3.geoInterpolate(p1, p2);
-    const iv = Versor.interpolateAngles(r1, r2);
+  $0.value = "請隨意滑動地球，並點擊國家來探索美食！";
+  render();
 
-    await d3.transition()
-      .duration(1250)
-      .tween("render", () => t => {
-        projection.rotate(iv(t));
-        render(country, { type: "LineString", coordinates: [p1, ip(t)] });
-      })
-      .transition()
-      .tween("render", () => t => {
-        render(country, { type: "LineString", coordinates: [ip(t), p2] });
-      })
-      .end();
-  }
+  d3.select(canvas.node()).call(d3.drag()
+    .on("start", () => canvas.style("cursor", "grabbing"))
+    .on("drag", (event) => {
+      const r = projection.rotate();
+      const sensitivity = 0.25;
+      projection.rotate([r[0] + event.dx * sensitivity, r[1] - event.dy * sensitivity, r[2]]);
+      render(activeCountry);
+    })
+    .on("end", () => canvas.style("cursor", "grab"))
+  );
+
+  d3.select(canvas.node()).on("click", (event) => {
+    if (event.defaultPrevented) return;
+
+    const [lon, lat] = projection.invert(d3.pointer(event, canvas.node()));
+    if (!lon || !lat) return;
+
+    let clickedCountry = null;
+    for (const c of countries) {
+      if (d3.geoContains(c, [lon, lat])) {
+        clickedCountry = c;
+        break;
+      }
+    }
+
+    if (clickedCountry) {
+      activeCountry = clickedCountry;
+      const food = foodList[Math.floor(Math.random() * foodList.length)];
+      $0.value = { country: clickedCountry.properties.name || "Unknown Area", food: food };
+      
+      const targetCentroid = d3.geoCentroid(clickedCountry);
+      const r0 = projection.rotate();
+      const r1 = [-targetCentroid[0], tilt - targetCentroid[1], 0];
+      const iv = Versor.interpolateAngles(r0, r1);
+      
+      d3.transition()
+        .duration(850)
+        .tween("render", () => t => {
+          projection.rotate(iv(t));
+          render(activeCountry);
+        });
+    }
+  });
+
+  return canvas.node();
 }
 
 
